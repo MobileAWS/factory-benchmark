@@ -4,9 +4,13 @@ import { daysUntilDue } from "./dates";
 /**
  * Urgency score: higher means "work on this sooner".
  *
- * DELIBERATE BUG (benchmark bug-fix target): a task due exactly `now` divides
- * by zero, so its score is Infinity. That poisons sorting and serialises as
- * `null` in JSON. The edge is intentionally not covered by the fixture tests.
+ * A task due exactly `now` (days === 0) used to divide by zero and score
+ * Infinity, which poisoned sorting and serialised as `null` in JSON. The
+ * divisor is now clamped to a minimum of 1 for non-overdue tasks, so a task
+ * due today gets the same urgency boost as one due tomorrow (the maximum
+ * finite boost on the non-overdue side), while overdue tasks (negative
+ * `days`) keep using the real divisor so they remain more urgent than a task
+ * due today, exactly as the non-zero-day behavior already intended.
  */
 export function priorityScore(
   task: Pick<Task, "status" | "assigneeId" | "dueDate">,
@@ -19,5 +23,6 @@ export function priorityScore(
     return statusWeight + assignmentWeight;
   }
   const days = daysUntilDue(task.dueDate, now);
-  return statusWeight + assignmentWeight + 100 / days;
+  const urgencyDivisor = days < 0 ? days : Math.max(days, 1);
+  return statusWeight + assignmentWeight + 100 / urgencyDivisor;
 }
