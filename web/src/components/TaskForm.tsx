@@ -1,0 +1,80 @@
+import { useState } from "react";
+import type { CreateTaskInput, User } from "../types";
+
+export function TaskForm({
+  users,
+  onSubmit,
+}: {
+  users: User[];
+  onSubmit: (input: CreateTaskInput) => void;
+}) {
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [assigneeId, setAssigneeId] = useState("");
+  const [dueDate, setDueDate] = useState("");
+
+  return (
+    <form
+      className="task-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!title.trim()) {
+          return;
+        }
+        onSubmit({
+          title: title.trim(),
+          description,
+          assigneeId: assigneeId || null,
+          dueDate: dueDate || null,
+        });
+        setTitle("");
+        setDescription("");
+        setAssigneeId("");
+        setDueDate("");
+      }}
+    >
+      <label>
+        Title
+        <input
+          name="title"
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          required
+        />
+      </label>
+      <label>
+        Description
+        <textarea
+          name="description"
+          value={description}
+          onChange={(event) => setDescription(event.target.value)}
+        />
+      </label>
+      <label>
+        Assignee
+        <select
+          name="assigneeId"
+          value={assigneeId}
+          onChange={(event) => setAssigneeId(event.target.value)}
+        >
+          <option value="">Unassigned</option>
+          {users.map((user) => (
+            <option key={user.id} value={user.id}>
+              {user.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Due date
+        <input
+          name="dueDate"
+          type="date"
+          value={dueDate}
+          onChange={(event) => setDueDate(event.target.value)}
+        />
+      </label>
+      <button type="submit">Add task</button>
+    </form>
+  );
+}

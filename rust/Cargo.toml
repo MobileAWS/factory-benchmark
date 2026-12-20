@@ -1,0 +1,12 @@
+[package]
+name = "fixture-priority"
+version = "0.1.0"
+edition = "2021"
+description = "Priority scoring and duration formatting (Nexus Factory benchmark fixture)."
+
+[lib]
+path = "src/lib.rs"
+
+# The fixture is copied into its own repository for benchmarks. Keep it out of
+# the cloud-factory workspace that contains this directory in the source repo.
+[workspace]
