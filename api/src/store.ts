@@ -1,6 +1,7 @@
 import type {
   CreateTaskInput,
   Task,
+  TaskStatus,
   UpdateTaskInput,
   User,
 } from "./types";
@@ -55,8 +56,27 @@ export function resetStore(): void {
   nextTaskNumber = tasks.length + 1;
 }
 
-export function listTasks(): Task[] {
-  return tasks.map(cloneTask);
+export interface TaskFilter {
+  status?: TaskStatus;
+  assigneeId?: string;
+}
+
+/** Returns true when a task matches every criterion present in the filter. */
+function matchesFilter(task: Task, filter?: TaskFilter): boolean {
+  if (!filter) {
+    return true;
+  }
+  if (filter.status !== undefined && task.status !== filter.status) {
+    return false;
+  }
+  if (filter.assigneeId !== undefined && task.assigneeId !== filter.assigneeId) {
+    return false;
+  }
+  return true;
+}
+
+export function listTasks(filter?: TaskFilter): Task[] {
+  return tasks.filter((task) => matchesFilter(task, filter)).map(cloneTask);
 }
 
 export function getTask(id: string): Task | undefined {

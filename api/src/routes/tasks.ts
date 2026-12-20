@@ -6,6 +6,7 @@ import {
   getUser,
   listTasks,
   updateTask,
+  type TaskFilter,
 } from "../store";
 import type { TaskStatus } from "../types";
 import { formatDueDate, isOverdue } from "../utils/dates";
@@ -16,9 +17,39 @@ function isStatus(value: unknown): value is TaskStatus {
   return typeof value === "string" && STATUSES.includes(value as TaskStatus);
 }
 
-function listTasksResponse(): Response {
+/**
+ * Builds a store-level task filter from the raw query string parameters.
+ * Returns `undefined` for the filter when `status` is absent or invalid is
+ * signalled via the returned `error`. No LaunchDarkly SDK is configured for
+ * this fixture, so per the documented fail-open rule this filtering runs
+ * unconditionally rather than being gated behind a feature flag.
+ */
+function parseTaskFilter(
+  query: Record<string, string>,
+): { filter: TaskFilter; error?: undefined } | { filter?: undefined; error: Response } {
+  const filter: TaskFilter = {};
+
+  if (query.status !== undefined) {
+    if (!isStatus(query.status)) {
+      return { error: jsonError(400, "invalid status") };
+    }
+    filter.status = query.status;
+  }
+
+  if (query.assigneeId !== undefined) {
+    filter.assigneeId = query.assigneeId;
+  }
+
+  return { filter };
+}
+
+function listTasksResponse(query: Record<string, string>): Response {
+  const parsed = parseTaskFilter(query);
+  if (parsed.error) {
+    return parsed.error;
+  }
   const now = new Date();
-  const tasks = listTasks().map((task) => ({
+  const tasks = listTasks(parsed.filter).map((task) => ({
     ...task,
     overdue: isOverdue(task, now),
     dueLabel: formatDueDate(task.dueDate),
@@ -100,7 +131,7 @@ function updateTaskResponse(id: string, body: unknown): Response {
 
 export function handleTasks(req: Request): Response {
   if (req.path === "/tasks" && req.method === "GET") {
-    return listTasksResponse();
+    return listTasksResponse(req.query);
   }
   if (req.path === "/tasks" && req.method === "POST") {
     return createTaskResponse(req.body);
