@@ -9,6 +9,7 @@ import {
 } from "../store";
 import type { TaskStatus } from "../types";
 import { formatDueDate, isOverdue } from "../utils/dates";
+import { priorityScore } from "../utils/priority";
 
 const STATUSES: TaskStatus[] = ["todo", "in_progress", "done"];
 
@@ -18,11 +19,15 @@ function isStatus(value: unknown): value is TaskStatus {
 
 function listTasksResponse(): Response {
   const now = new Date();
-  const tasks = listTasks().map((task) => ({
-    ...task,
-    overdue: isOverdue(task, now),
-    dueLabel: formatDueDate(task.dueDate),
-  }));
+  const tasks = listTasks()
+    .map((task) => ({
+      ...task,
+      overdue: isOverdue(task, now),
+      dueLabel: formatDueDate(task.dueDate),
+      priorityScore: priorityScore(task, now),
+    }))
+    .sort((a, b) => b.priorityScore - a.priorityScore)
+    .map(({ priorityScore: _priorityScore, ...task }) => task);
   return { status: 200, body: { tasks } };
 }
 
