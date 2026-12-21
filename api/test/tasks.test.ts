@@ -1,6 +1,12 @@
+// Note on feature-flag wrapping for the /tasks/search property tests below:
+// this fixture is a standalone, offline benchmark app with no LaunchDarkly
+// SDK configured anywhere in the repo (see README.md and
+// api/test/property.test.ts), so per the fail-open rule these tests run
+// unconditionally rather than being gated by
+// `factory-verification-first-b-f-track-d-property-based-tests`.
 import { beforeEach, describe, expect, it } from "vitest";
 import { handleTasks } from "../src/routes/tasks";
-import { resetStore, updateTask } from "../src/store";
+import { listTasks, resetStore, updateTask } from "../src/store";
 import type { Task } from "../src/types";
 
 function call(
@@ -273,6 +279,143 @@ describe("tasks routes", () => {
     const response = call("GET", "/tasks", { query: { sort: "title" } });
     expect(response.status).toBe(400);
     expect((response.body as { error: string }).error).toBe("invalid sort");
+  });
+
+  describe("GET /tasks/search", () => {
+    it("returns matching tasks for a query present in the title", () => {
+      const response = call("GET", "/tasks/search", { query: { q: "CI" } });
+      expect(response.status).toBe(200);
+      const { tasks } = response.body as { tasks: Array<Task & { dueLabel: string }> };
+      expect(tasks.map((task) => task.id)).toEqual(["t1"]);
+      expect(tasks[0].dueLabel).toBeDefined();
+    });
+
+    it("returns matching tasks for a query present in the description", () => {
+      const response = call("GET", "/tasks/search", { query: { q: "teammate" } });
+      expect(response.status).toBe(200);
+      const { tasks } = response.body as { tasks: Array<Task> };
+      expect(tasks.map((task) => task.id)).toEqual(["t3"]);
+    });
+
+    it("matches case-insensitively against title and description", () => {
+      const byTitle = call("GET", "/tasks/search", { query: { q: "set up ci" } });
+      expect(byTitle.status).toBe(200);
+      expect(
+        (byTitle.body as { tasks: Task[] }).tasks.map((task) => task.id),
+      ).toEqual(["t1"]);
+
+      const byDescription = call("GET", "/tasks/search", {
+        query: { q: "TEAMMATE" },
+      });
+      expect(byDescription.status).toBe(200);
+      expect(
+        (byDescription.body as { tasks: Task[] }).tasks.map((task) => task.id),
+      ).toEqual(["t3"]);
+    });
+
+    it("returns an empty list when nothing matches", () => {
+      const response = call("GET", "/tasks/search", { query: { q: "zzzznope" } });
+      expect(response.status).toBe(200);
+      expect((response.body as { tasks: Task[] }).tasks).toEqual([]);
+    });
+
+    it("returns 400 when q is missing", () => {
+      const response = call("GET", "/tasks/search");
+      expect(response.status).toBe(400);
+      expect((response.body as { error: string }).error).toBeTruthy();
+    });
+
+    it("returns 400 when q is blank or whitespace-only", () => {
+      expect(call("GET", "/tasks/search", { query: { q: "" } }).status).toBe(400);
+      expect(call("GET", "/tasks/search", { query: { q: "   " } }).status).toBe(
+        400,
+      );
+    });
+
+    it("is routed before the generic /tasks/:id matcher", () => {
+      const response = call("GET", "/tasks/search", { query: { q: "docs" } });
+      expect(response.status).toBe(200);
+      expect((response.body as { tasks: Task[] }).tasks).not.toBeUndefined();
+    });
+  });
+
+  describe("property: GET /tasks/search", () => {
+    function gen(i: number): number {
+      return (i * 2654435761) >>> 0;
+    }
+
+    it("every returned task actually contains q (case-insensitively) in title or description", () => {
+      // Draw substrings from the seeded titles/descriptions plus synthetic
+      // noise strings, across many generated indices, and check the
+      // "soundness" invariant: nothing in the result set is a false positive.
+      const corpus = listTasks().flatMap((task) => [task.title, task.description]);
+      let counterexample: number | null = null;
+      for (let i = 0; i < 256; i += 1) {
+        const source = corpus[gen(i) % corpus.length];
+        if (!source) continue;
+        const start = gen(i + 1) % source.length;
+        const len = (gen(i + 2) % Math.max(1, source.length - start)) + 1;
+        const q = source.slice(start, start + len);
+        if (!q.trim()) continue;
+
+        const response = call("GET", "/tasks/search", { query: { q } });
+        if (response.status !== 200) {
+          counterexample = i;
+          break;
+        }
+        const { tasks } = response.body as { tasks: Task[] };
+        const needle = q.trim().toLowerCase();
+        const sound = tasks.every(
+          (task) =>
+            task.title.toLowerCase().includes(needle) ||
+            task.description.toLowerCase().includes(needle),
+        );
+        if (!sound) {
+          counterexample = i;
+          break;
+        }
+      }
+      expect(counterexample).toBeNull();
+    });
+
+    it("every task whose title/description contains q (case-insensitively) is included (completeness)", () => {
+      const corpus = listTasks().flatMap((task) => [task.title, task.description]);
+      let counterexample: number | null = null;
+      for (let i = 0; i < 256; i += 1) {
+        const source = corpus[gen(i) % corpus.length];
+        if (!source) continue;
+        const start = gen(i + 1) % source.length;
+        const len = (gen(i + 2) % Math.max(1, source.length - start)) + 1;
+        const q = source.slice(start, start + len);
+        if (!q.trim()) continue;
+
+        const response = call("GET", "/tasks/search", { query: { q } });
+        if (response.status !== 200) {
+          counterexample = i;
+          break;
+        }
+        const { tasks } = response.body as { tasks: Task[] };
+        const needle = q.trim().toLowerCase();
+        const resultIds = new Set(tasks.map((task) => task.id));
+        const expectedIds = new Set(
+          listTasks()
+            .filter(
+              (task) =>
+                task.title.toLowerCase().includes(needle) ||
+                task.description.toLowerCase().includes(needle),
+            )
+            .map((task) => task.id),
+        );
+        const complete =
+          expectedIds.size === resultIds.size &&
+          [...expectedIds].every((id) => resultIds.has(id));
+        if (!complete) {
+          counterexample = i;
+          break;
+        }
+      }
+      expect(counterexample).toBeNull();
+    });
   });
 });
 
