@@ -2,11 +2,6 @@ import { useState } from "react";
 import type { CreateTaskInput, User } from "../types";
 import { parseLabels } from "../labels";
 
-// No LaunchDarkly SDK is configured in this fixture (standalone offline
-// benchmark app, no `launchdarkly-react-client-sdk` dependency), so per the
-// fail-open rule the labels input below ships unconditionally rather than
-// being gated by `factory-verification-first-b-f-track-d-property-based-tests`.
-
 export function TaskForm({
   users,
   onSubmit,
