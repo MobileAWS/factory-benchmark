@@ -8,7 +8,7 @@ import {
   updateTask,
 } from "../store";
 import type { TaskStatus } from "../types";
-import { formatDueDate, isOverdue } from "../utils/dates";
+import { daysUntilDue, formatDueDate, isOverdue } from "../utils/dates";
 import { priorityScore } from "../utils/priority";
 
 const STATUSES: TaskStatus[] = ["todo", "in_progress", "done"];
@@ -69,6 +69,38 @@ function listTasksResponse(req: Request): Response {
 
 function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+
+/** Parses a required positive-integer `days` query param, or returns null. */
+function parsePositiveIntegerDays(raw: string | undefined): number | null {
+  if (raw === undefined || raw === "") {
+    return null;
+  }
+  if (!/^-?\d+$/.test(raw)) {
+    return null;
+  }
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value <= 0) {
+    return null;
+  }
+  return value;
+}
+
+function dueSoonResponse(query: Record<string, string>): Response {
+  const days = parsePositiveIntegerDays(query.days);
+  if (days === null) {
+    return jsonError(400, "days must be a positive integer");
+  }
+  const now = new Date();
+  const tasks = listTasks()
+    .filter((task) => task.status !== "done" && task.dueDate !== null)
+    .filter((task) => daysUntilDue(task.dueDate as string, now) <= days)
+    .sort(
+      (a, b) =>
+        new Date(a.dueDate as string).getTime() -
+        new Date(b.dueDate as string).getTime(),
+    );
+  return { status: 200, body: { tasks } };
 }
 
 function createTaskResponse(body: unknown): Response {
@@ -157,6 +189,9 @@ export function handleTasks(req: Request): Response {
   }
   if (req.path === "/tasks" && req.method === "POST") {
     return createTaskResponse(req.body);
+  }
+  if (req.path === "/tasks/due-soon" && req.method === "GET") {
+    return dueSoonResponse(req.query);
   }
 
   const match = /^\/tasks\/([^/]+)$/.exec(req.path);
