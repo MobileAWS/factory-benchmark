@@ -1,4 +1,4 @@
-import { jsonError, type Request, type Response, isRecord } from "../http";
+import { jsonError, type Request, type Response, isRecord, isStringArray } from "../http";
 import {
   createTask,
   deleteTask,
@@ -65,10 +65,6 @@ function listTasksResponse(req: Request): Response {
   }
 
   return { status: 200, body: { tasks } };
-}
-
-function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
 }
 
 /** Parses a required positive-integer `days` query param, or returns null. */

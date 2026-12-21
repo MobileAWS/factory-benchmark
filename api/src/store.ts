@@ -49,7 +49,7 @@ let tasks: Task[] = [];
 let nextTaskNumber = 1;
 
 function cloneTask(task: Task): Task {
-  return { ...task };
+  return { ...task, labels: [...task.labels] };
 }
 
 export function resetStore(): void {
@@ -76,7 +76,7 @@ export function createTask(input: CreateTaskInput): Task {
     assigneeId: input.assigneeId ?? null,
     dueDate: input.dueDate ?? null,
     createdAt: new Date().toISOString(),
-    labels: input.labels ?? [],
+    labels: input.labels ? [...input.labels] : [],
   };
   tasks.push(task);
   return cloneTask(task);
@@ -106,7 +106,7 @@ export function updateTask(
     task.dueDate = input.dueDate;
   }
   if (input.labels !== undefined) {
-    task.labels = input.labels;
+    task.labels = [...input.labels];
   }
   return cloneTask(task);
 }

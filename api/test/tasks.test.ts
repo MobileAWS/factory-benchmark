@@ -141,6 +141,51 @@ describe("tasks routes", () => {
     );
   });
 
+  it("does not alias labels: mutating a returned task's labels array never affects a subsequently fetched copy", () => {
+    // Regression test for the aliasing hazard in createTask()/getTask()/cloneTask().
+    const created = call("POST", "/tasks", {
+      body: { title: "Aliasing check", labels: ["a", "b"] },
+    });
+    expect(created.status).toBe(201);
+    const { task: createdTask } = created.body as { task: Task };
+
+    // Mutate the array returned from createTask.
+    createdTask.labels.push("mutated-after-create");
+
+    const afterCreateFetch = call("GET", `/tasks/${createdTask.id}`);
+    expect((afterCreateFetch.body as { task: Task }).task.labels).toEqual([
+      "a",
+      "b",
+    ]);
+
+    // Mutate the array returned from a subsequent getTask() call too, and
+    // confirm a second independent fetch is unaffected (clone-of-clone check).
+    const firstFetch = call("GET", `/tasks/${createdTask.id}`);
+    const firstFetchTask = (firstFetch.body as { task: Task }).task;
+    firstFetchTask.labels.push("mutated-after-get");
+
+    const secondFetch = call("GET", `/tasks/${createdTask.id}`);
+    expect((secondFetch.body as { task: Task }).task.labels).toEqual([
+      "a",
+      "b",
+    ]);
+  });
+
+  it("preserves existing labels when PATCH omits the labels key entirely", () => {
+    // Exercises the `input.labels !== undefined` guard branch in updateTask().
+    const before = call("GET", "/tasks/t2");
+    const existingLabels = (before.body as { task: Task }).task.labels;
+    expect(existingLabels).toEqual(["design", "backend"]);
+
+    const response = call("PATCH", "/tasks/t2", {
+      body: { status: "done" },
+    });
+    expect(response.status).toBe(200);
+    const { task } = response.body as { task: Task };
+    expect(task.status).toBe("done");
+    expect(task.labels).toEqual(["design", "backend"]);
+  });
+
   it("returns 404 for unknown tasks", () => {
     expect(call("GET", "/tasks/missing").status).toBe(404);
     expect(call("PATCH", "/tasks/missing", { body: { title: "x" } }).status).toBe(
@@ -773,6 +818,120 @@ describe("property: GET /tasks/due-soon", () => {
       const days = INVALID_SUFFIXES[gen(i) % INVALID_SUFFIXES.length];
       const response = call("GET", "/tasks/due-soon", { query: { days } });
       if (response.status !== 400) {
+        counterexample = i;
+        break;
+      }
+    }
+    expect(counterexample).toBeNull();
+  });
+});
+
+describe("property: task labels aliasing", () => {
+  // Deterministic generator-loop property tests (Track D), matching the
+  // style already used in api/test/property.test.ts. These COMPLEMENT the
+  // held-out checker; they do not replace it.
+  //
+  // Feature-flag wrapping: this fixture is a standalone, offline benchmark
+  // app with no LaunchDarkly SDK configured, so per the fail-open rule these
+  // tests (and the store's labels-copying behavior itself) run
+  // unconditionally rather than being gated by
+  // `factory-verification-first-b-f-track-d-property-based-tests`.
+
+  function gen(i: number): number {
+    return (i * 2654435761) >>> 0;
+  }
+
+  const WORDS = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta"];
+
+  function genLabelArray(i: number): string[] {
+    const count = gen(i) % 4; // 0..3 labels
+    const labels: string[] = [];
+    for (let j = 0; j < count; j += 1) {
+      labels.push(WORDS[gen(i + j + 1) % WORDS.length]);
+    }
+    return labels;
+  }
+
+  it("mutating the labels array returned by createTask never affects a subsequently fetched copy, for many generated label arrays and mutations", () => {
+    let counterexample: number | null = null;
+    for (let i = 0; i < 256; i += 1) {
+      resetStore();
+      const labels = genLabelArray(i);
+      const created = call("POST", "/tasks", {
+        body: { title: `Task ${i}`, labels },
+      });
+      const { task } = created.body as { task: Task };
+      const originalSnapshot = JSON.stringify(task.labels);
+
+      // Mutate the returned array in a variety of generated ways.
+      const mutationKind = gen(i + 500) % 3;
+      if (mutationKind === 0) {
+        task.labels.push(`poison-${i}`);
+      } else if (mutationKind === 1 && task.labels.length > 0) {
+        task.labels.pop();
+      } else {
+        task.labels.length = 0;
+      }
+
+      const fetched = call("GET", `/tasks/${task.id}`);
+      const fetchedLabels = (fetched.body as { task: Task }).task.labels;
+      const unaffected = JSON.stringify(fetchedLabels) === originalSnapshot;
+      if (!unaffected) {
+        counterexample = i;
+        break;
+      }
+    }
+    expect(counterexample).toBeNull();
+  });
+
+  it("mutating the caller-supplied input array after createTask/updateTask never changes the stored task's labels", () => {
+    let counterexample: number | null = null;
+    for (let i = 0; i < 256; i += 1) {
+      resetStore();
+      const inputLabels = genLabelArray(i);
+      const inputSnapshot = [...inputLabels];
+      const created = call("POST", "/tasks", {
+        body: { title: `Task ${i}`, labels: inputLabels },
+      });
+      const { task } = created.body as { task: Task };
+
+      // Mutate the original input array the caller passed in.
+      inputLabels.push(`caller-mutation-${i}`);
+
+      const fetched = call("GET", `/tasks/${task.id}`);
+      const fetchedLabels = (fetched.body as { task: Task }).task.labels;
+      const matchesSnapshotNotMutatedInput =
+        JSON.stringify(fetchedLabels) === JSON.stringify(inputSnapshot);
+      if (!matchesSnapshotNotMutatedInput) {
+        counterexample = i;
+        break;
+      }
+    }
+    expect(counterexample).toBeNull();
+  });
+
+  it("two independently fetched clones of the same task never share a labels array reference, for many generated states", () => {
+    let counterexample: number | null = null;
+    for (let i = 0; i < 256; i += 1) {
+      resetStore();
+      const labels = genLabelArray(i);
+      const created = call("POST", "/tasks", {
+        body: { title: `Task ${i}`, labels },
+      });
+      const { task: createdTask } = created.body as { task: Task };
+
+      const cloneA = (call("GET", `/tasks/${createdTask.id}`).body as {
+        task: Task;
+      }).task;
+      const cloneB = (call("GET", `/tasks/${createdTask.id}`).body as {
+        task: Task;
+      }).task;
+
+      const beforeMutation = JSON.stringify(cloneB.labels);
+      cloneA.labels.push(`clone-mutation-${i}`);
+      const bUnaffected = JSON.stringify(cloneB.labels) === beforeMutation;
+      const notSameReference = cloneA.labels !== cloneB.labels;
+      if (!bUnaffected || !notSameReference) {
         counterexample = i;
         break;
       }
