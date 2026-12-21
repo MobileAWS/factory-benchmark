@@ -134,6 +134,54 @@ describe("tasks routes", () => {
     const { tasks } = response.body as { tasks: Task[] };
     expect(tasks).toHaveLength(3);
   });
+
+  it("includes a priorityScore on each task", () => {
+    const response = call("GET", "/tasks");
+    expect(response.status).toBe(200);
+    const { tasks } = response.body as { tasks: Array<Task & { priorityScore: number }> };
+    for (const task of tasks) {
+      expect(typeof task.priorityScore).toBe("number");
+    }
+  });
+
+  it("sorts tasks by priority descending", () => {
+    const response = call("GET", "/tasks", { query: { sort: "priority" } });
+    expect(response.status).toBe(200);
+    const { tasks } = response.body as { tasks: Array<Task & { priorityScore: number }> };
+    for (let i = 1; i < tasks.length; i += 1) {
+      expect(tasks[i - 1].priorityScore).toBeGreaterThanOrEqual(tasks[i].priorityScore);
+    }
+  });
+
+  it("sorts tasks by dueDate ascending, with no-due-date tasks last", () => {
+    const response = call("GET", "/tasks", { query: { sort: "dueDate" } });
+    expect(response.status).toBe(200);
+    const { tasks } = response.body as { tasks: Task[] };
+    const dueDates = tasks.map((task) => task.dueDate);
+    const nullIndex = dueDates.indexOf(null);
+    if (nullIndex !== -1) {
+      expect(dueDates.slice(nullIndex).every((date) => date === null)).toBe(true);
+    }
+    const withDueDates = tasks.filter((task) => task.dueDate !== null);
+    for (let i = 1; i < withDueDates.length; i += 1) {
+      const prev = new Date(withDueDates[i - 1].dueDate as string).getTime();
+      const curr = new Date(withDueDates[i].dueDate as string).getTime();
+      expect(prev).toBeLessThanOrEqual(curr);
+    }
+  });
+
+  it("keeps creation order when sort is omitted", () => {
+    const response = call("GET", "/tasks");
+    expect(response.status).toBe(200);
+    const { tasks } = response.body as { tasks: Task[] };
+    expect(tasks.map((task) => task.id)).toEqual(["t1", "t2", "t3"]);
+  });
+
+  it("rejects an invalid sort query parameter", () => {
+    const response = call("GET", "/tasks", { query: { sort: "title" } });
+    expect(response.status).toBe(400);
+    expect((response.body as { error: string }).error).toBe("invalid sort");
+  });
 });
 
 // Property-based tests (Track D). Generated deterministically and offline.

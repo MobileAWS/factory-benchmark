@@ -9,18 +9,29 @@ import {
 } from "../store";
 import type { TaskStatus } from "../types";
 import { formatDueDate, isOverdue } from "../utils/dates";
+import { priorityScore } from "../utils/priority";
 
 const STATUSES: TaskStatus[] = ["todo", "in_progress", "done"];
+const SORT_VALUES = ["priority", "dueDate"] as const;
+type SortValue = (typeof SORT_VALUES)[number];
 
 function isStatus(value: unknown): value is TaskStatus {
   return typeof value === "string" && STATUSES.includes(value as TaskStatus);
 }
 
+function isSortValue(value: unknown): value is SortValue {
+  return typeof value === "string" && (SORT_VALUES as readonly string[]).includes(value);
+}
+
 function listTasksResponse(req: Request): Response {
-  const { status, assigneeId } = req.query;
+  const { status, assigneeId, sort } = req.query;
   if (status !== undefined && !isStatus(status)) {
     return jsonError(400, "invalid status");
   }
+  if (sort !== undefined && !isSortValue(sort)) {
+    return jsonError(400, "invalid sort");
+  }
+
   const now = new Date();
   let filtered = listTasks();
   if (status !== undefined) {
@@ -29,11 +40,30 @@ function listTasksResponse(req: Request): Response {
   if (assigneeId !== undefined) {
     filtered = filtered.filter((task) => task.assigneeId === assigneeId);
   }
-  const tasks = filtered.map((task) => ({
+  let tasks = filtered.map((task) => ({
     ...task,
     overdue: isOverdue(task, now),
     dueLabel: formatDueDate(task.dueDate),
+    priorityScore: priorityScore(task, now),
   }));
+
+  if (sort === "priority") {
+    tasks = [...tasks].sort((a, b) => b.priorityScore - a.priorityScore);
+  } else if (sort === "dueDate") {
+    tasks = [...tasks].sort((a, b) => {
+      if (a.dueDate === null && b.dueDate === null) {
+        return 0;
+      }
+      if (a.dueDate === null) {
+        return 1;
+      }
+      if (b.dueDate === null) {
+        return -1;
+      }
+      return new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime();
+    });
+  }
+
   return { status: 200, body: { tasks } };
 }
 
