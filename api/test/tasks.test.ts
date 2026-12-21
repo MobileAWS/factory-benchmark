@@ -86,4 +86,200 @@ describe("tasks routes", () => {
     const response = call("PATCH", "/tasks/t3", { body: { status: "blocked" } });
     expect(response.status).toBe(400);
   });
+
+  it("filters tasks by status", () => {
+    const response = call("GET", "/tasks", { query: { status: "done" } });
+    expect(response.status).toBe(200);
+    const { tasks } = response.body as { tasks: Task[] };
+    expect(tasks.map((task) => task.id)).toEqual(["t1"]);
+  });
+
+  it("filters tasks by assigneeId", () => {
+    const response = call("GET", "/tasks", { query: { assigneeId: "u2" } });
+    expect(response.status).toBe(200);
+    const { tasks } = response.body as { tasks: Task[] };
+    expect(tasks.map((task) => task.id)).toEqual(["t2"]);
+  });
+
+  it("returns an empty list for an unknown assigneeId", () => {
+    const response = call("GET", "/tasks", { query: { assigneeId: "nobody" } });
+    expect(response.status).toBe(200);
+    const { tasks } = response.body as { tasks: Task[] };
+    expect(tasks).toHaveLength(0);
+  });
+
+  it("applies status and assigneeId filters together (AND semantics)", () => {
+    const response = call("GET", "/tasks", {
+      query: { status: "in_progress", assigneeId: "u2" },
+    });
+    expect(response.status).toBe(200);
+    const { tasks } = response.body as { tasks: Task[] };
+    expect(tasks.map((task) => task.id)).toEqual(["t2"]);
+
+    const empty = call("GET", "/tasks", {
+      query: { status: "done", assigneeId: "u2" },
+    });
+    expect((empty.body as { tasks: Task[] }).tasks).toHaveLength(0);
+  });
+
+  it("rejects an invalid status query parameter", () => {
+    const response = call("GET", "/tasks", { query: { status: "blocked" } });
+    expect(response.status).toBe(400);
+    expect((response.body as { error: string }).error).toBe("invalid status");
+  });
+
+  it("returns all tasks when no filters are supplied", () => {
+    const response = call("GET", "/tasks");
+    expect(response.status).toBe(200);
+    const { tasks } = response.body as { tasks: Task[] };
+    expect(tasks).toHaveLength(3);
+  });
+});
+
+// Property-based tests (Track D). Generated deterministically and offline.
+// COMPLEMENTS the held-out checker; does not replace it.
+//
+// Feature-flag wrapping: this fixture is a standalone, offline benchmark app
+// with no LaunchDarkly SDK configured, so per the fail-open rule the property
+// tests run unconditionally rather than being gated by
+// `factory-verification-first-b-f-track-d-property-based-tests`.
+describe("property: GET /tasks query filtering", () => {
+  const STATUS_VALUES = ["todo", "in_progress", "done"] as const;
+  const ASSIGNEE_VALUES = ["u1", "u2", "u3", null];
+
+  function gen(i: number): number {
+    return (i * 2654435761) >>> 0;
+  }
+
+  function allTaskIds(): string[] {
+    return (call("GET", "/tasks").body as { tasks: Task[] }).tasks.map(
+      (task) => task.id,
+    );
+  }
+
+  it("status filter always returns a subset of all tasks, each matching the filter", () => {
+    let counterexample: number | null = null;
+    for (let i = 0; i < 256; i += 1) {
+      const status = STATUS_VALUES[gen(i) % STATUS_VALUES.length];
+      const response = call("GET", "/tasks", { query: { status } });
+      const { tasks } = response.body as { tasks: Task[] };
+      const ids = tasks.map((task) => task.id);
+      const isSubset = ids.every((id) => allTaskIds().includes(id));
+      const allMatch = tasks.every((task) => task.status === status);
+      if (response.status !== 200 || !isSubset || !allMatch) {
+        counterexample = i;
+        break;
+      }
+    }
+    expect(counterexample).toBeNull();
+  });
+
+  it("assigneeId filter always returns a subset of all tasks, each matching the filter", () => {
+    let counterexample: number | null = null;
+    for (let i = 0; i < 256; i += 1) {
+      const assignee = ASSIGNEE_VALUES[gen(i) % ASSIGNEE_VALUES.length];
+      if (assignee === null) {
+        continue;
+      }
+      const response = call("GET", "/tasks", {
+        query: { assigneeId: assignee },
+      });
+      const { tasks } = response.body as { tasks: Task[] };
+      const ids = tasks.map((task) => task.id);
+      const isSubset = ids.every((id) => allTaskIds().includes(id));
+      const allMatch = tasks.every((task) => task.assigneeId === assignee);
+      if (response.status !== 200 || !isSubset || !allMatch) {
+        counterexample = i;
+        break;
+      }
+    }
+    expect(counterexample).toBeNull();
+  });
+
+  it("combining status and assigneeId filters is equivalent to intersecting each filter's results (AND semantics)", () => {
+    let counterexample: number | null = null;
+    for (let i = 0; i < 256; i += 1) {
+      const status = STATUS_VALUES[gen(i) % STATUS_VALUES.length];
+      const assignee = ASSIGNEE_VALUES[gen(i + 11) % ASSIGNEE_VALUES.length];
+
+      const query: Record<string, string> = { status };
+      if (assignee !== null) {
+        query.assigneeId = assignee;
+      }
+      const combined = call("GET", "/tasks", { query });
+      const combinedIds = new Set(
+        (combined.body as { tasks: Task[] }).tasks.map((task) => task.id),
+      );
+
+      const byStatus = new Set(
+        (call("GET", "/tasks", { query: { status } }).body as {
+          tasks: Task[];
+        }).tasks.map((task) => task.id),
+      );
+      const byAssignee =
+        assignee === null
+          ? new Set(allTaskIds())
+          : new Set(
+              (
+                call("GET", "/tasks", {
+                  query: { assigneeId: assignee },
+                }).body as { tasks: Task[] }
+              ).tasks.map((task) => task.id),
+            );
+
+      const expectedIds = new Set(
+        [...byStatus].filter((id) => byAssignee.has(id)),
+      );
+
+      const setsEqual =
+        combinedIds.size === expectedIds.size &&
+        [...combinedIds].every((id) => expectedIds.has(id));
+
+      if (combined.status !== 200 || !setsEqual) {
+        counterexample = i;
+        break;
+      }
+    }
+    expect(counterexample).toBeNull();
+  });
+
+  it("an invalid status value always yields a 400 'invalid status' error, regardless of assigneeId", () => {
+    let counterexample: number | null = null;
+    for (let i = 0; i < 256; i += 1) {
+      const invalidStatus = `not-a-status-${gen(i) % 97}`;
+      const assignee = ASSIGNEE_VALUES[gen(i + 5) % ASSIGNEE_VALUES.length];
+      const query: Record<string, string> = { status: invalidStatus };
+      if (assignee !== null) {
+        query.assigneeId = assignee;
+      }
+      const response = call("GET", "/tasks", { query });
+      const body = response.body as { error?: string };
+      if (response.status !== 400 || body.error !== "invalid status") {
+        counterexample = i;
+        break;
+      }
+    }
+    expect(counterexample).toBeNull();
+  });
+
+  it("filtering is idempotent: re-applying the same query twice yields the same result", () => {
+    let counterexample: number | null = null;
+    for (let i = 0; i < 256; i += 1) {
+      const status = STATUS_VALUES[gen(i) % STATUS_VALUES.length];
+      const assignee = ASSIGNEE_VALUES[gen(i + 3) % ASSIGNEE_VALUES.length];
+      const query: Record<string, string> = { status };
+      if (assignee !== null) {
+        query.assigneeId = assignee;
+      }
+      const first = (call("GET", "/tasks", { query }).body as { tasks: Task[] })
+        .tasks.map((task) => task.id);
+      const second = (call("GET", "/tasks", { query }).body as { tasks: Task[] })
+        .tasks.map((task) => task.id);
+      if (JSON.stringify(first) !== JSON.stringify(second)) {
+        counterexample = i;
+        break;
+      }
+    }
+    expect(counterexample).toBeNull();
+  });
 });

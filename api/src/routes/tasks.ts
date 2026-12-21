@@ -16,9 +16,20 @@ function isStatus(value: unknown): value is TaskStatus {
   return typeof value === "string" && STATUSES.includes(value as TaskStatus);
 }
 
-function listTasksResponse(): Response {
+function listTasksResponse(req: Request): Response {
+  const { status, assigneeId } = req.query;
+  if (status !== undefined && !isStatus(status)) {
+    return jsonError(400, "invalid status");
+  }
   const now = new Date();
-  const tasks = listTasks().map((task) => ({
+  let filtered = listTasks();
+  if (status !== undefined) {
+    filtered = filtered.filter((task) => task.status === status);
+  }
+  if (assigneeId !== undefined) {
+    filtered = filtered.filter((task) => task.assigneeId === assigneeId);
+  }
+  const tasks = filtered.map((task) => ({
     ...task,
     overdue: isOverdue(task, now),
     dueLabel: formatDueDate(task.dueDate),
@@ -100,7 +111,7 @@ function updateTaskResponse(id: string, body: unknown): Response {
 
 export function handleTasks(req: Request): Response {
   if (req.path === "/tasks" && req.method === "GET") {
-    return listTasksResponse();
+    return listTasksResponse(req);
   }
   if (req.path === "/tasks" && req.method === "POST") {
     return createTaskResponse(req.body);
