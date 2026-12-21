@@ -1,4 +1,4 @@
-import type { CreateTaskInput, Task, User } from "./types";
+import type { CreateTaskInput, Task, TaskStatus, TaskWithMeta, User } from "./types";
 
 const BASE_URL = "http://localhost:4000";
 
@@ -10,8 +10,28 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-export async function listTasks(): Promise<Task[]> {
-  const body = await request<{ tasks: Task[] }>("/tasks");
+export interface ListTasksOptions {
+  status?: TaskStatus;
+  sort?: "priority" | "dueDate";
+}
+
+/**
+ * Fetches tasks from the API. Forwards `status`/`sort` as query string
+ * parameters to `GET /tasks` (the contract published by the
+ * api_tasks_filter_sort recipe). Calling with no arguments preserves the
+ * pre-existing default behavior (no filtering, creation-order sort).
+ */
+export async function listTasks(options?: ListTasksOptions): Promise<TaskWithMeta[]> {
+  const params = new URLSearchParams();
+  if (options?.status !== undefined) {
+    params.set("status", options.status);
+  }
+  if (options?.sort !== undefined) {
+    params.set("sort", options.sort);
+  }
+  const query = params.toString();
+  const path = query ? `/tasks?${query}` : "/tasks";
+  const body = await request<{ tasks: TaskWithMeta[] }>(path);
   return body.tasks;
 }
 
