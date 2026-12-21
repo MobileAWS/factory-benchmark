@@ -18,6 +18,7 @@ export interface Task {
   assigneeId: string | null;
   dueDate: string | null;
   createdAt: string;
+  labels: string[];
 }
 
 export interface CreateTaskInput {
@@ -25,6 +26,7 @@ export interface CreateTaskInput {
   description?: string;
   assigneeId?: string | null;
   dueDate?: string | null;
+  labels?: string[];
 }
 
 export interface UpdateTaskInput {
@@ -33,4 +35,5 @@ export interface UpdateTaskInput {
   status?: TaskStatus;
   assigneeId?: string | null;
   dueDate?: string | null;
+  labels?: string[];
 }

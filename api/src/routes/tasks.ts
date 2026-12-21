@@ -67,6 +67,10 @@ function listTasksResponse(req: Request): Response {
   return { status: 200, body: { tasks } };
 }
 
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+
 function createTaskResponse(body: unknown): Response {
   if (!isRecord(body) || typeof body.title !== "string" || !body.title.trim()) {
     return jsonError(400, "title is required");
@@ -94,11 +98,15 @@ function createTaskResponse(body: unknown): Response {
   ) {
     return jsonError(400, "dueDate must be a string or null");
   }
+  if (body.labels !== undefined && !isStringArray(body.labels)) {
+    return jsonError(400, "labels must be an array of strings");
+  }
   const task = createTask({
     title: body.title.trim(),
     description: body.description as string | undefined,
     assigneeId: body.assigneeId as string | null | undefined,
     dueDate: body.dueDate as string | null | undefined,
+    labels: body.labels as string[] | undefined,
   });
   return { status: 201, body: { task } };
 }
@@ -126,12 +134,16 @@ function updateTaskResponse(id: string, body: unknown): Response {
   if (typeof body.assigneeId === "string" && !getUser(body.assigneeId)) {
     return jsonError(400, "unknown assignee");
   }
+  if (body.labels !== undefined && !isStringArray(body.labels)) {
+    return jsonError(400, "labels must be an array of strings");
+  }
   const task = updateTask(id, {
     title: body.title as string | undefined,
     description: body.description as string | undefined,
     status: body.status as TaskStatus | undefined,
     assigneeId: body.assigneeId as string | null | undefined,
     dueDate: body.dueDate as string | null | undefined,
+    labels: body.labels as string[] | undefined,
   });
   if (!task) {
     return jsonError(404, "task not found");
