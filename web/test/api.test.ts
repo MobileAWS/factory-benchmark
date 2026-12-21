@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createTask, listTasks, listUsers } from "../src/api";
+import { createTask, listTasks, listUsers, searchTasks } from "../src/api";
 import type { Task, User } from "../src/types";
 
 const task: Task = {
@@ -67,6 +67,32 @@ describe("api client", () => {
       })),
     );
     await expect(listUsers()).resolves.toEqual([user]);
+  });
+
+  it("searches tasks", async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ tasks: [task] }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(searchTasks("release notes")).resolves.toEqual([task]);
+    const [url] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("http://localhost:4000/tasks/search?q=release%20notes");
+  });
+
+  it("encodes special characters in the search query", async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ tasks: [] }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await searchTasks("a&b=c?d");
+    const [url] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(
+      `http://localhost:4000/tasks/search?q=${encodeURIComponent("a&b=c?d")}`,
+    );
   });
 });
 
