@@ -108,6 +108,37 @@ describe("tasks routes", () => {
     expect(tasks).toHaveLength(0);
   });
 
+  it("filters tasks by an empty-string assigneeId", () => {
+    // req.query values are always strings (Request.query: Record<string, string>
+    // in api/src/http.ts), so GET /tasks?assigneeId= arrives as assigneeId: ''.
+    // That is !== undefined, so the empty string is treated as a present filter
+    // value (not ignored like "no filter"). No seeded task has an empty-string
+    // assigneeId, so the result is an empty list, not all tasks.
+    const response = call("GET", "/tasks", { query: { assigneeId: "" } });
+    expect(response.status).toBe(200);
+    const { tasks } = response.body as { tasks: Task[] };
+    expect(tasks).toEqual([]);
+  });
+
+  it("filters tasks by a whitespace-only assigneeId", () => {
+    // A whitespace-only string is still a literal, present string value and is
+    // compared with strict equality against task.assigneeId, so it does not
+    // match any seeded task either.
+    const response = call("GET", "/tasks", { query: { assigneeId: " " } });
+    expect(response.status).toBe(200);
+    const { tasks } = response.body as { tasks: Task[] };
+    expect(tasks).toEqual([]);
+  });
+
+  it("combines an empty-string assigneeId with a valid status and still returns an empty result (AND semantics)", () => {
+    const response = call("GET", "/tasks", {
+      query: { status: "done", assigneeId: "" },
+    });
+    expect(response.status).toBe(200);
+    const { tasks } = response.body as { tasks: Task[] };
+    expect(tasks).toEqual([]);
+  });
+
   it("applies status and assigneeId filters together (AND semantics)", () => {
     const response = call("GET", "/tasks", {
       query: { status: "in_progress", assigneeId: "u2" },
@@ -324,6 +355,61 @@ describe("property: GET /tasks query filtering", () => {
       const second = (call("GET", "/tasks", { query }).body as { tasks: Task[] })
         .tasks.map((task) => task.id);
       if (JSON.stringify(first) !== JSON.stringify(second)) {
+        counterexample = i;
+        break;
+      }
+    }
+    expect(counterexample).toBeNull();
+  });
+
+  it("a blank (empty or whitespace-only) assigneeId is treated as a literal present filter value and never matches a seeded task", () => {
+    // Generates many blank-ish strings (varying amounts of spaces, tabs, and
+    // newlines, including the empty string) and asserts the invariant that,
+    // since req.query values are always strings and no seeded task has a
+    // blank assigneeId, every one of these requests returns 200 with an
+    // empty task list -- the blank string is never silently ignored like
+    // "no filter" would be.
+    const BLANK_CHARS = [" ", "\t", "\n"];
+    function genBlankAssignee(i: number): string {
+      const length = gen(i) % 5; // 0..4 characters, 0 => ""
+      let value = "";
+      for (let j = 0; j < length; j += 1) {
+        value += BLANK_CHARS[gen(i + j + 1) % BLANK_CHARS.length];
+      }
+      return value;
+    }
+
+    let counterexample: number | null = null;
+    for (let i = 0; i < 256; i += 1) {
+      const assigneeId = genBlankAssignee(i);
+      const response = call("GET", "/tasks", { query: { assigneeId } });
+      const { tasks } = response.body as { tasks: Task[] };
+      if (response.status !== 200 || tasks.length !== 0) {
+        counterexample = i;
+        break;
+      }
+    }
+    expect(counterexample).toBeNull();
+  });
+
+  it("combining a blank assigneeId with any status always yields an empty result (AND semantics), for many generated blank strings and statuses", () => {
+    const BLANK_CHARS = [" ", "\t", "\n"];
+    function genBlankAssignee(i: number): string {
+      const length = gen(i) % 5;
+      let value = "";
+      for (let j = 0; j < length; j += 1) {
+        value += BLANK_CHARS[gen(i + j + 1) % BLANK_CHARS.length];
+      }
+      return value;
+    }
+
+    let counterexample: number | null = null;
+    for (let i = 0; i < 256; i += 1) {
+      const assigneeId = genBlankAssignee(i);
+      const status = STATUS_VALUES[gen(i + 13) % STATUS_VALUES.length];
+      const response = call("GET", "/tasks", { query: { status, assigneeId } });
+      const { tasks } = response.body as { tasks: Task[] };
+      if (response.status !== 200 || tasks.length !== 0) {
         counterexample = i;
         break;
       }
