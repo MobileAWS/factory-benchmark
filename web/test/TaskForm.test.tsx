@@ -355,6 +355,25 @@ function setInputValue(input: MiniElement, value: string): void {
   });
 }
 
+/**
+ * Fills the named inputs on the rendered TaskForm (by their `name`
+ * attribute) and then dispatches a real `submit` event against the form,
+ * exercising TaskForm's actual submit handler via `MiniElement.dispatchEvent`
+ * (see the module-level comment above for why this goes through a real
+ * dispatch rather than calling a handler directly).
+ */
+function submitForm(container: MiniElement, values: Record<string, string>): void {
+  for (const [name, value] of Object.entries(values)) {
+    const input = container.querySelector(`[name="${name}"]`) as MiniElement;
+    setInputValue(input, value);
+  }
+
+  const form = container.querySelector("form") as MiniElement;
+  act(() => {
+    form.dispatchEvent("submit");
+  });
+}
+
 describe("TaskForm", () => {
   it("renders the task fields and assignee options", () => {
     const html = renderToStaticMarkup(
@@ -388,12 +407,9 @@ describe("TaskForm", () => {
     expect(titleInput).not.toBeNull();
     expect(labelsInput).not.toBeNull();
 
-    setInputValue(titleInput as MiniElement, "Ship the release");
-    setInputValue(labelsInput as MiniElement, "urgent, backend,, ops ");
-
-    const form = container.querySelector("form") as MiniElement;
-    act(() => {
-      form.dispatchEvent("submit");
+    submitForm(container, {
+      title: "Ship the release",
+      labels: "urgent, backend,, ops ",
     });
 
     expect(received).toHaveLength(1);
@@ -407,13 +423,7 @@ describe("TaskForm", () => {
       received.push(input);
     });
 
-    const titleInput = container.querySelector('input[name="title"]') as MiniElement;
-    setInputValue(titleInput, "Untitled work");
-
-    const form = container.querySelector("form") as MiniElement;
-    act(() => {
-      form.dispatchEvent("submit");
-    });
+    submitForm(container, { title: "Untitled work" });
 
     expect(received).toHaveLength(1);
     expect(received[0].labels).toEqual([]);
@@ -432,8 +442,7 @@ describe("TaskForm", () => {
 // Feature-flag wrapping: this fixture is a standalone, offline benchmark app
 // with no LaunchDarkly SDK configured (confirmed: no `launchdarkly-react-
 // client-sdk` dependency in web/package.json), so per the fail-open rule
-// this property test runs unconditionally rather than being gated by
-// `factory-verification-first-b-f-track-d-property-based-tests`.
+// this property test, and the labels input it exercises, ship unflagged.
 describe("property: TaskForm onSubmit labels contract", () => {
   const WORDS = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta"];
 
@@ -476,15 +485,7 @@ describe("property: TaskForm onSubmit labels contract", () => {
         received.push(input);
       });
 
-      const titleInput = container.querySelector('input[name="title"]') as MiniElement;
-      const labelsInput = container.querySelector('input[name="labels"]') as MiniElement;
-      setInputValue(titleInput, `Task ${i}`);
-      setInputValue(labelsInput, raw);
-
-      const form = container.querySelector("form") as MiniElement;
-      act(() => {
-        form.dispatchEvent("submit");
-      });
+      submitForm(container, { title: `Task ${i}`, labels: raw });
 
       const got = received[0]?.labels ?? [];
       const ok = JSON.stringify(got) === JSON.stringify(expected);
