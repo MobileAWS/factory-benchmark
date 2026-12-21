@@ -48,3 +48,18 @@ export async function listUsers(): Promise<User[]> {
   const body = await request<{ users: User[] }>("/users");
   return body.users;
 }
+
+/**
+ * Searches tasks via `GET /tasks/search?q=...`. Mirrors `listTasks` in
+ * shape: the API decorates search results with the same `overdue`/
+ * `dueLabel` scheduling metadata (but not `priorityScore`, which is only
+ * computed for the main `/tasks` list).
+ */
+export async function searchTasks(
+  query: string,
+): Promise<Array<Task & Pick<TaskWithMeta, "overdue" | "dueLabel">>> {
+  const body = await request<{
+    tasks: Array<Task & Pick<TaskWithMeta, "overdue" | "dueLabel">>;
+  }>(`/tasks/search?q=${encodeURIComponent(query)}`);
+  return body.tasks;
+}

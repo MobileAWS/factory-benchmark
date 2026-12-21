@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
-import { createTask, listTasks, listUsers } from "./api";
+import { createTask, listTasks, listUsers, searchTasks } from "./api";
 import {
   DashboardControls,
   type SortOption,
   type StatusFilter,
 } from "./components/DashboardControls";
+import { SearchBar } from "./components/SearchBar";
+import type { TaskCardTask } from "./components/TaskCard";
 import { TaskForm } from "./components/TaskForm";
 import { TaskList } from "./components/TaskList";
-import type { CreateTaskInput, TaskWithMeta, User } from "./types";
+import type { CreateTaskInput, User } from "./types";
 
 function toListTasksOptions(status: StatusFilter, sort: SortOption) {
   return {
@@ -17,7 +19,7 @@ function toListTasksOptions(status: StatusFilter, sort: SortOption) {
 }
 
 export function App() {
-  const [tasks, setTasks] = useState<TaskWithMeta[]>([]);
+  const [tasks, setTasks] = useState<TaskCardTask[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<StatusFilter>("all");
@@ -45,6 +47,15 @@ export function App() {
     }
   }
 
+  async function handleSearch(query: string): Promise<void> {
+    try {
+      const results = await searchTasks(query);
+      setTasks(results);
+    } catch {
+      setError("Could not search tasks");
+    }
+  }
+
   return (
     <main className="app">
       <h1>Team tasks</h1>
@@ -65,6 +76,11 @@ export function App() {
           sort={sort}
           onStatusChange={setStatus}
           onSortChange={setSort}
+        />
+        <SearchBar
+          onSearch={(query) => {
+            void handleSearch(query);
+          }}
         />
         <TaskList tasks={tasks} />
       </section>
