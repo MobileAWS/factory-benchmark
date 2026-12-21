@@ -103,6 +103,27 @@ function dueSoonResponse(query: Record<string, string>): Response {
   return { status: 200, body: { tasks } };
 }
 
+function searchTasksResponse(query: Record<string, string>): Response {
+  const q = typeof query.q === "string" ? query.q.trim() : "";
+  if (!q) {
+    return jsonError(400, "q is required");
+  }
+  const needle = q.toLowerCase();
+  const now = new Date();
+  const tasks = listTasks()
+    .filter(
+      (task) =>
+        task.title.toLowerCase().includes(needle) ||
+        task.description.toLowerCase().includes(needle),
+    )
+    .map((task) => ({
+      ...task,
+      overdue: isOverdue(task, now),
+      dueLabel: formatDueDate(task.dueDate),
+    }));
+  return { status: 200, body: { tasks } };
+}
+
 function createTaskResponse(body: unknown): Response {
   if (!isRecord(body) || typeof body.title !== "string" || !body.title.trim()) {
     return jsonError(400, "title is required");
@@ -192,6 +213,9 @@ export function handleTasks(req: Request): Response {
   }
   if (req.path === "/tasks/due-soon" && req.method === "GET") {
     return dueSoonResponse(req.query);
+  }
+  if (req.path === "/tasks/search" && req.method === "GET") {
+    return searchTasksResponse(req.query);
   }
 
   const match = /^\/tasks\/([^/]+)$/.exec(req.path);
