@@ -2,7 +2,29 @@
 // @testing-library/react in package.json — see web/test/TaskCard.test.tsx,
 // which only uses `react-dom/server`, and the documented approach in
 // web/test/DashboardControls.test.tsx). Adding one is out of scope for this
-// fix (no new dependencies). To exercise TaskForm's *real* onSubmit wiring
+// fix (no new dependencies).
+//
+// `react-dom/test-utils` is bundled inside the already-installed `react-dom`
+// package (confirmed: `node_modules/react-dom/test-utils.js`), but on the
+// installed React 19.0.0 it no longer exports `Simulate` — React 19 removed
+// `ReactTestUtils.Simulate` along with the rest of the legacy renderer-
+// internal simulation API, leaving only the deprecated `act` re-export
+// (verified directly: `Object.keys(require("react-dom/test-utils"))` is
+// `["act"]`, and `"Simulate" in require("react-dom/test-utils")` is
+// `false`). `Simulate` dispatches via React's legacy synthetic-event
+// plugin system, which depends on a real browser-shaped DOM (and in newer
+// React versions, on the removed legacy root API) — it cannot be polyfilled
+// with a handful of mock methods the way `createRoot`'s host config can.
+// Since no DOM global exists by default in this vitest run and no DOM
+// environment (jsdom/happy-dom) is installed, this file instead builds the
+// minimal, local EventTarget-ish host below (just enough of
+// Node/Element/Document for react-dom/client's host config to mount into)
+// and dispatches events against it directly, reading each host node's
+// currently-wired `onChange`/`onSubmit` prop the same way `Simulate` would
+// end up invoking it, and bubbling up the parent chain exactly like a
+// native DOM event would — so, in the absence of a usable `Simulate`, this
+// is the equivalent real-interaction substitute. To exercise TaskForm's
+// *real* onSubmit wiring
 // end-to-end (typed raw labels -> parseLabels -> onSubmit's CreateTaskInput)
 // without a real browser DOM, this file implements a minimal, local
 // EventTarget-ish host (just enough of Node/Element/Document for
