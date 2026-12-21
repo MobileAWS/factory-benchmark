@@ -143,8 +143,8 @@ describe("DashboardControls", () => {
 // Feature-flag wrapping: this fixture is a standalone, offline benchmark app
 // with no LaunchDarkly SDK configured anywhere in the repository (see
 // README.md), so per the fail-open rule these property tests exercise the
-// new DashboardControls callbacks unconditionally rather than being gated by
-// `factory-verification-first-b-f-track-d-property-based-tests`.
+// DashboardControls callbacks unconditionally instead of being gated by a
+// feature flag.
 describe("property: DashboardControls callback invariants", () => {
   function gen(i: number): number {
     return (i * 2654435761) >>> 0;
