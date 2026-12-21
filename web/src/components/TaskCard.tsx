@@ -32,6 +32,15 @@ export function TaskCard({ task }: { task: TaskCardTask }) {
       ) : (
         <p className="task-due">No due date</p>
       )}
+      {task.labels.length > 0 ? (
+        <div className="task-labels">
+          {task.labels.map((label) => (
+            <span key={label} className="task-label">
+              {label}
+            </span>
+          ))}
+        </div>
+      ) : null}
     </article>
   );
 }
