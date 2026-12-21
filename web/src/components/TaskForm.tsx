@@ -1,5 +1,11 @@
 import { useState } from "react";
 import type { CreateTaskInput, User } from "../types";
+import { parseLabels } from "../labels";
+
+// No LaunchDarkly SDK is configured in this fixture (standalone offline
+// benchmark app, no `launchdarkly-react-client-sdk` dependency), so per the
+// fail-open rule the labels input below ships unconditionally rather than
+// being gated by `factory-verification-first-b-f-track-d-property-based-tests`.
 
 export function TaskForm({
   users,
@@ -12,6 +18,7 @@ export function TaskForm({
   const [description, setDescription] = useState("");
   const [assigneeId, setAssigneeId] = useState("");
   const [dueDate, setDueDate] = useState("");
+  const [labels, setLabels] = useState("");
 
   return (
     <form
@@ -26,11 +33,13 @@ export function TaskForm({
           description,
           assigneeId: assigneeId || null,
           dueDate: dueDate || null,
+          labels: parseLabels(labels),
         });
         setTitle("");
         setDescription("");
         setAssigneeId("");
         setDueDate("");
+        setLabels("");
       }}
     >
       <label>
@@ -72,6 +81,15 @@ export function TaskForm({
           type="date"
           value={dueDate}
           onChange={(event) => setDueDate(event.target.value)}
+        />
+      </label>
+      <label>
+        Labels
+        <input
+          name="labels"
+          value={labels}
+          placeholder="e.g. urgent, backend"
+          onChange={(event) => setLabels(event.target.value)}
         />
       </label>
       <button type="submit">Add task</button>

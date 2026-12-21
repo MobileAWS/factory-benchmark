@@ -11,7 +11,7 @@ const task: TaskCardTask = {
   assigneeId: "u2",
   dueDate: "2099-03-01",
   createdAt: "2026-01-01T09:00:00.000Z",
-  labels: [],
+  labels: ["urgent", "backend"],
 };
 
 describe("TaskCard", () => {
@@ -71,4 +71,19 @@ describe("TaskCard", () => {
     );
     expect(html).toContain("Mar 1, 2099");
   });
+
+  it("renders labels as badges when present", () => {
+    const html = renderToStaticMarkup(<TaskCard task={task} />);
+    expect(html).toContain("task-labels");
+    expect(html).toContain('class="task-label"');
+    expect(html).toContain("urgent");
+    expect(html).toContain("backend");
+  });
+
+  it("omits the labels container when a task has no labels", () => {
+    const html = renderToStaticMarkup(<TaskCard task={{ ...task, labels: [] }} />);
+    expect(html).not.toContain("task-labels");
+    expect(html).not.toContain("task-label");
+  });
 });
+
