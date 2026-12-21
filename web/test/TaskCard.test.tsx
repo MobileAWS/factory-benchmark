@@ -11,6 +11,7 @@ const task: Task = {
   assigneeId: "u2",
   dueDate: "2099-03-01",
   createdAt: "2026-01-01T09:00:00.000Z",
+  labels: [],
 };
 
 describe("TaskCard", () => {

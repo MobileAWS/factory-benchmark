@@ -41,9 +41,39 @@ describe("tasks routes", () => {
     expect(task.description).toBe("");
     expect(task.assigneeId).toBeNull();
     expect(task.dueDate).toBeNull();
+    expect(task.labels).toEqual([]);
 
     const fetched = call("GET", `/tasks/${task.id}`);
     expect(fetched.status).toBe(200);
+  });
+
+  it("creates a task with a valid labels array", () => {
+    const response = call("POST", "/tasks", {
+      body: { title: "Ship the release", labels: ["urgent", "release"] },
+    });
+    expect(response.status).toBe(201);
+    const { task } = response.body as { task: Task };
+    expect(task.labels).toEqual(["urgent", "release"]);
+  });
+
+  it("rejects a non-array labels value on create", () => {
+    const response = call("POST", "/tasks", {
+      body: { title: "Ship the release", labels: "urgent" },
+    });
+    expect(response.status).toBe(400);
+    expect((response.body as { error: string }).error).toBe(
+      "labels must be an array of strings",
+    );
+  });
+
+  it("rejects a labels array containing a non-string entry on create", () => {
+    const response = call("POST", "/tasks", {
+      body: { title: "Ship the release", labels: ["ok", 5] },
+    });
+    expect(response.status).toBe(400);
+    expect((response.body as { error: string }).error).toBe(
+      "labels must be an array of strings",
+    );
   });
 
   it("rejects a task without a title", () => {
@@ -72,6 +102,37 @@ describe("tasks routes", () => {
 
     expect(call("DELETE", "/tasks/t3").status).toBe(200);
     expect(call("GET", "/tasks/t3").status).toBe(404);
+  });
+
+  it("updates a task's labels with a valid array", () => {
+    const response = call("PATCH", "/tasks/t3", {
+      body: { labels: ["blocked", "needs-review"] },
+    });
+    expect(response.status).toBe(200);
+    const { task } = response.body as { task: Task };
+    expect(task.labels).toEqual(["blocked", "needs-review"]);
+
+    const replaced = call("PATCH", "/tasks/t3", { body: { labels: [] } });
+    expect(replaced.status).toBe(200);
+    expect((replaced.body as { task: Task }).task.labels).toEqual([]);
+  });
+
+  it("rejects a non-array labels value on update", () => {
+    const response = call("PATCH", "/tasks/t3", { body: { labels: "urgent" } });
+    expect(response.status).toBe(400);
+    expect((response.body as { error: string }).error).toBe(
+      "labels must be an array of strings",
+    );
+  });
+
+  it("rejects a labels array containing a non-string entry on update", () => {
+    const response = call("PATCH", "/tasks/t3", {
+      body: { labels: ["ok", null] },
+    });
+    expect(response.status).toBe(400);
+    expect((response.body as { error: string }).error).toBe(
+      "labels must be an array of strings",
+    );
   });
 
   it("returns 404 for unknown tasks", () => {

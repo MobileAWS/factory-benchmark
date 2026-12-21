@@ -10,6 +10,7 @@ const task: Task = {
   assigneeId: null,
   dueDate: null,
   createdAt: "2026-01-04T09:00:00.000Z",
+  labels: [],
 };
 
 const user: User = {
