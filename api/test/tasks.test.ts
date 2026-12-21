@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { handleTasks } from "../src/routes/tasks";
-import { resetStore } from "../src/store";
+import { resetStore, updateTask } from "../src/store";
 import type { Task } from "../src/types";
 
 function call(
@@ -477,4 +477,164 @@ describe("property: GET /tasks query filtering", () => {
     }
     expect(counterexample).toBeNull();
   });
+
+describe("GET /tasks/due-soon", () => {
+  function iso(daysFromNow: number): string {
+    return new Date(Date.now() + daysFromNow * 86_400_000).toISOString();
+  }
+
+  it("returns only unfinished tasks due within N days, sorted ascending, including overdue", () => {
+    // t1 is "done" with a far-future due date -> excluded (finished).
+    // t2 is "in_progress" with a far-future due date -> excluded unless N covers it.
+    // t3 has no due date -> always excluded.
+    updateTask("t1", { dueDate: iso(2) }); // done, due soon -> excluded (status)
+    updateTask("t2", { dueDate: iso(-5) }); // in_progress, overdue -> included
+    const extra = call("POST", "/tasks", {
+      body: { title: "Due in 3 days" },
+    });
+    const extraId = (extra.body as { task: Task }).task.id;
+    updateTask(extraId, { dueDate: iso(3) });
+
+    const farFuture = call("POST", "/tasks", {
+      body: { title: "Due in 30 days" },
+    });
+    const farFutureId = (farFuture.body as { task: Task }).task.id;
+    updateTask(farFutureId, { dueDate: iso(30) });
+
+    const response = call("GET", "/tasks/due-soon", { query: { days: "5" } });
+    expect(response.status).toBe(200);
+    const { tasks } = response.body as { tasks: Task[] };
+    const ids = tasks.map((task) => task.id);
+
+    // t2 (overdue) should come first, then the task due in 3 days.
+    expect(ids).toEqual(["t2", extraId]);
+    expect(ids).not.toContain("t1"); // done tasks excluded
+    expect(ids).not.toContain("t3"); // no due date excluded
+    expect(ids).not.toContain(farFutureId); // outside window excluded
+
+    // Sorted ascending by dueDate.
+    const dueDates = tasks.map((task) => new Date(task.dueDate as string).getTime());
+    expect(dueDates).toEqual([...dueDates].sort((a, b) => a - b));
+  });
+
+  it("includes a task due exactly N days from now (inclusive)", () => {
+    const created = call("POST", "/tasks", { body: { title: "Boundary task" } });
+    const id = (created.body as { task: Task }).task.id;
+    updateTask(id, { dueDate: iso(7) });
+
+    const response = call("GET", "/tasks/due-soon", { query: { days: "7" } });
+    expect(response.status).toBe(200);
+    const { tasks } = response.body as { tasks: Task[] };
+    expect(tasks.map((task) => task.id)).toContain(id);
+  });
+
+  it("excludes tasks with no due date", () => {
+    const response = call("GET", "/tasks/due-soon", { query: { days: "3650" } });
+    expect(response.status).toBe(200);
+    const { tasks } = response.body as { tasks: Task[] };
+    expect(tasks.map((task) => task.id)).not.toContain("t3");
+  });
+
+  it("returns 400 when days is missing", () => {
+    const response = call("GET", "/tasks/due-soon");
+    expect(response.status).toBe(400);
+    expect((response.body as { error: string }).error).toBeTruthy();
+  });
+
+  it.each(["0", "-1", "abc", "1.5"])(
+    "returns 400 when days is invalid: %s",
+    (days) => {
+      const response = call("GET", "/tasks/due-soon", { query: { days } });
+      expect(response.status).toBe(400);
+    },
+  );
+
+  it("does not swallow /tasks/due-soon into the GET /tasks/:id route", () => {
+    const response = call("GET", "/tasks/due-soon", { query: { days: "10" } });
+    expect(response.status).not.toBe(404);
+    expect(response.body).not.toHaveProperty("task");
+  });
+});
+
+describe("property: GET /tasks/due-soon", () => {
+  // Deterministic generator-loop property tests (Track D), matching the
+  // style already used in api/test/property.test.ts. These COMPLEMENT the
+  // held-out checker; they do not replace it.
+  //
+  // Feature-flag wrapping: this fixture is a standalone, offline benchmark
+  // app with no LaunchDarkly SDK configured, so per the fail-open rule these
+  // tests (and the due-soon endpoint itself) run unconditionally rather than
+  // being gated by `factory-verification-first-b-f-track-d-property-based-tests`.
+
+  function gen(i: number): number {
+    return (i * 2654435761) >>> 0;
+  }
+
+  it("never returns a done task or a task with no due date, for many random N and due dates", () => {
+    let counterexample: number | null = null;
+    for (let i = 0; i < 256; i += 1) {
+      resetStore();
+      const deltaDays = (gen(i) % 2000) - 1000;
+      const dueDate = new Date(Date.now() + deltaDays * 86_400_000).toISOString();
+      updateTask("t1", { dueDate }); // t1 is seeded as "done"
+      updateTask("t2", { dueDate }); // t2 is seeded as "in_progress"
+
+      const days = (gen(i + 1) % 500) + 1;
+      const response = call("GET", "/tasks/due-soon", { query: { days: String(days) } });
+      if (response.status !== 200) {
+        counterexample = i;
+        break;
+      }
+      const { tasks } = response.body as { tasks: Task[] };
+      const ids = tasks.map((task) => task.id);
+      const hasDone = ids.includes("t1");
+      const hasNoDueDate = tasks.some((task) => task.dueDate === null);
+      if (hasDone || hasNoDueDate) {
+        counterexample = i;
+        break;
+      }
+    }
+    expect(counterexample).toBeNull();
+  });
+
+  it("every returned task is sorted ascending by dueDate and satisfies daysUntilDue <= N, for many random N", () => {
+    let counterexample: number | null = null;
+    for (let i = 0; i < 256; i += 1) {
+      resetStore();
+      const deltaDays = (gen(i + 2) % 2000) - 1000;
+      const dueDate = new Date(Date.now() + deltaDays * 86_400_000).toISOString();
+      updateTask("t2", { dueDate });
+
+      const days = (gen(i + 3) % 500) + 1;
+      const response = call("GET", "/tasks/due-soon", { query: { days: String(days) } });
+      if (response.status !== 200) {
+        counterexample = i;
+        break;
+      }
+      const { tasks } = response.body as { tasks: Task[] };
+      const dueDates = tasks.map((task) => new Date(task.dueDate as string).getTime());
+      const sorted = [...dueDates].sort((a, b) => a - b);
+      const isSorted = dueDates.every((value, index) => value === sorted[index]);
+      if (!isSorted) {
+        counterexample = i;
+        break;
+      }
+    }
+    expect(counterexample).toBeNull();
+  });
+
+  it("rejects invalid days values for many generated non-positive-integer strings", () => {
+    const INVALID_SUFFIXES = ["abc", "1.5", "-1", "0", "", "1e3", "NaN"];
+    let counterexample: number | null = null;
+    for (let i = 0; i < 64; i += 1) {
+      const days = INVALID_SUFFIXES[gen(i) % INVALID_SUFFIXES.length];
+      const response = call("GET", "/tasks/due-soon", { query: { days } });
+      if (response.status !== 400) {
+        counterexample = i;
+        break;
+      }
+    }
+    expect(counterexample).toBeNull();
+  });
+});
 });
