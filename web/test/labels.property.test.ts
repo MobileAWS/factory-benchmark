@@ -1,9 +1,10 @@
-// Property-based tests (Track D). Generated deterministically and offline.
+// Property-based tests. Generated deterministically and offline.
 // COMPLEMENTS the held-out checker; does not replace it.
 //
-// This fixture has no LaunchDarkly SDK configured (it is a standalone offline
-// benchmark app), so per the fail-open rule these property tests run
-// unconditionally.
+// This is a standalone offline benchmark fixture with no LaunchDarkly SDK
+// configured, so per README.md's documented fail-open rule for this
+// fixture, these property tests ship unconditionally (no flag gating
+// needed).
 
 import { describe, expect, it } from "vitest";
 import { parseLabels } from "../src/labels";
