@@ -326,6 +326,58 @@ describe("tasks routes", () => {
     expect((response.body as { error: string }).error).toBe("invalid sort");
   });
 
+  describe("POST /tasks/:id/assign", () => {
+    it("assigns a task to a valid user", () => {
+      const response = call("POST", "/tasks/t3/assign", {
+        body: { assigneeId: "u2" },
+      });
+      expect(response.status).toBe(200);
+      const { task } = response.body as { task: Task };
+      expect(task.assigneeId).toBe("u2");
+
+      const fetched = call("GET", "/tasks/t3");
+      const { task: refetched } = fetched.body as { task: Task };
+      expect(refetched.assigneeId).toBe("u2");
+    });
+
+    it("unassigns a task when assigneeId is null", () => {
+      const response = call("POST", "/tasks/t1/assign", {
+        body: { assigneeId: null },
+      });
+      expect(response.status).toBe(200);
+      const { task } = response.body as { task: Task };
+      expect(task.assigneeId).toBeNull();
+    });
+
+    it("rejects an unknown assignee", () => {
+      const response = call("POST", "/tasks/t3/assign", {
+        body: { assigneeId: "nobody" },
+      });
+      expect(response.status).toBe(400);
+      expect((response.body as { error: string }).error).toBe(
+        "unknown assignee",
+      );
+    });
+
+    it("returns 404 for an unknown task id", () => {
+      const response = call("POST", "/tasks/missing/assign", {
+        body: { assigneeId: "u1" },
+      });
+      expect(response.status).toBe(404);
+      expect((response.body as { error: string }).error).toBe(
+        "task not found",
+      );
+    });
+
+    it("returns 400 when assigneeId is missing", () => {
+      const response = call("POST", "/tasks/t3/assign", { body: {} });
+      expect(response.status).toBe(400);
+      expect((response.body as { error: string }).error).toBe(
+        "assigneeId is required",
+      );
+    });
+  });
+
   describe("GET /tasks/search", () => {
     it("returns matching tasks for a query present in the title", () => {
       const response = call("GET", "/tasks/search", { query: { q: "CI" } });
@@ -461,6 +513,104 @@ describe("tasks routes", () => {
       }
       expect(counterexample).toBeNull();
     });
+  });
+});
+
+// Property-based tests (Track D) for POST /tasks/:id/assign. Generated
+// deterministically and offline, following the same pattern as
+// api/test/property.test.ts.
+//
+// Feature-flag wrapping: this fixture is a standalone, offline benchmark app
+// with no LaunchDarkly SDK configured, so per the fail-open rule these
+// property tests run unconditionally rather than being gated by
+// `factory-verification-first-b-f-track-d-property-based-tests`.
+describe("property: POST /tasks/:id/assign", () => {
+  const VALID_USER_IDS = ["u1", "u2", "u3"];
+
+  function gen(i: number): number {
+    return (i * 2654435761) >>> 0;
+  }
+
+  it("assigning to any known user id always succeeds and round-trips", () => {
+    let counterexample: number | null = null;
+    for (let i = 0; i < 256; i += 1) {
+      resetStore();
+      const userId = VALID_USER_IDS[gen(i) % VALID_USER_IDS.length];
+      const response = call("POST", "/tasks/t3/assign", {
+        body: { assigneeId: userId },
+      });
+      if (response.status !== 200) {
+        counterexample = i;
+        break;
+      }
+      const { task } = response.body as { task: Task };
+      if (task.assigneeId !== userId) {
+        counterexample = i;
+        break;
+      }
+      const refetched = call("GET", "/tasks/t3");
+      const { task: refetchedTask } = refetched.body as { task: Task };
+      if (refetchedTask.assigneeId !== userId) {
+        counterexample = i;
+        break;
+      }
+    }
+    expect(counterexample).toBeNull();
+  });
+
+  it("assign followed by unassign always clears assigneeId (idempotent unassign)", () => {
+    let counterexample: number | null = null;
+    for (let i = 0; i < 256; i += 1) {
+      resetStore();
+      const userId = VALID_USER_IDS[gen(i) % VALID_USER_IDS.length];
+      call("POST", "/tasks/t3/assign", { body: { assigneeId: userId } });
+
+      const first = call("POST", "/tasks/t3/assign", {
+        body: { assigneeId: null },
+      });
+      const second = call("POST", "/tasks/t3/assign", {
+        body: { assigneeId: null },
+      });
+
+      const firstTask = (first.body as { task: Task }).task;
+      const secondTask = (second.body as { task: Task }).task;
+      if (
+        first.status !== 200 ||
+        second.status !== 200 ||
+        firstTask.assigneeId !== null ||
+        secondTask.assigneeId !== null
+      ) {
+        counterexample = i;
+        break;
+      }
+    }
+    expect(counterexample).toBeNull();
+  });
+
+  it("unknown assignee ids are always rejected with 400 and never mutate the task", () => {
+    let counterexample: number | null = null;
+    for (let i = 0; i < 256; i += 1) {
+      resetStore();
+      const before = call("GET", "/tasks/t3");
+      const beforeTask = (before.body as { task: Task }).task;
+
+      const garbage = `not-a-real-user-${gen(i)}`;
+      const response = call("POST", "/tasks/t3/assign", {
+        body: { assigneeId: garbage },
+      });
+
+      const after = call("GET", "/tasks/t3");
+      const afterTask = (after.body as { task: Task }).task;
+
+      if (
+        response.status !== 400 ||
+        afterTask.assigneeId !== beforeTask.assigneeId
+      ) {
+        counterexample = i;
+        break;
+      }
+    }
+    expect(counterexample).toBeNull();
   });
 });
 
