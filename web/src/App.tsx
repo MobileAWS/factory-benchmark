@@ -48,6 +48,13 @@ export function App() {
   }
 
   async function handleSearch(query: string): Promise<void> {
+    if (query.trim().length === 0) {
+      // Empty/whitespace-only submissions are a no-op: skip the API call
+      // entirely rather than hitting GET /tasks/search?q= (which 400s with
+      // "q is required") and surfacing a spurious "Could not search tasks"
+      // error. The currently displayed tasks are left as-is.
+      return;
+    }
     try {
       const results = await searchTasks(query);
       setTasks(results);
