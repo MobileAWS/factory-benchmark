@@ -1,37 +1,18 @@
 import { useEffect, useState } from "react";
-import { createTask, listTasks, listUsers, searchTasks } from "./api";
-import {
-  DashboardControls,
-  type SortOption,
-  type StatusFilter,
-} from "./components/DashboardControls";
-import { SearchBar } from "./components/SearchBar";
-import type { TaskCardTask } from "./components/TaskCard";
+import { createTask, listTasks, listUsers } from "./api";
 import { TaskForm } from "./components/TaskForm";
 import { TaskList } from "./components/TaskList";
-import type { CreateTaskInput, User } from "./types";
-
-function toListTasksOptions(status: StatusFilter, sort: SortOption) {
-  return {
-    status: status === "all" ? undefined : status,
-    sort: sort === "newest" ? undefined : sort,
-  };
-}
+import type { CreateTaskInput, Task, User } from "./types";
 
 export function App() {
-  const [tasks, setTasks] = useState<TaskCardTask[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [status, setStatus] = useState<StatusFilter>("all");
-  const [sort, setSort] = useState<SortOption>("newest");
 
   useEffect(() => {
-    listTasks(toListTasksOptions(status, sort))
+    listTasks()
       .then(setTasks)
       .catch(() => setError("Could not load tasks"));
-  }, [status, sort]);
-
-  useEffect(() => {
     listUsers()
       .then(setUsers)
       .catch(() => setError("Could not load users"));
@@ -39,27 +20,10 @@ export function App() {
 
   async function handleCreate(input: CreateTaskInput): Promise<void> {
     try {
-      await createTask(input);
-      const refreshed = await listTasks(toListTasksOptions(status, sort));
-      setTasks(refreshed);
+      const task = await createTask(input);
+      setTasks((current) => [...current, task]);
     } catch {
       setError("Could not create task");
-    }
-  }
-
-  async function handleSearch(query: string): Promise<void> {
-    if (query.trim().length === 0) {
-      // Empty/whitespace-only submissions are a no-op: skip the API call
-      // entirely rather than hitting GET /tasks/search?q= (which 400s with
-      // "q is required") and surfacing a spurious "Could not search tasks"
-      // error. The currently displayed tasks are left as-is.
-      return;
-    }
-    try {
-      const results = await searchTasks(query);
-      setTasks(results);
-    } catch {
-      setError("Could not search tasks");
     }
   }
 
@@ -78,17 +42,6 @@ export function App() {
       </section>
       <section>
         <h2>Tasks</h2>
-        <DashboardControls
-          status={status}
-          sort={sort}
-          onStatusChange={setStatus}
-          onSortChange={setSort}
-        />
-        <SearchBar
-          onSearch={(query) => {
-            void handleSearch(query);
-          }}
-        />
         <TaskList tasks={tasks} />
       </section>
     </main>

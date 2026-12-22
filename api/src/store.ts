@@ -20,7 +20,6 @@ const seedTasks: Task[] = [
     assigneeId: "u1",
     dueDate: "2099-01-15",
     createdAt: "2026-01-01T09:00:00.000Z",
-    labels: ["infra"],
   },
   {
     id: "t2",
@@ -30,7 +29,6 @@ const seedTasks: Task[] = [
     assigneeId: "u2",
     dueDate: "2099-02-01",
     createdAt: "2026-01-02T09:00:00.000Z",
-    labels: ["design", "backend"],
   },
   {
     id: "t3",
@@ -40,7 +38,6 @@ const seedTasks: Task[] = [
     assigneeId: null,
     dueDate: null,
     createdAt: "2026-01-03T09:00:00.000Z",
-    labels: [],
   },
 ];
 
@@ -49,7 +46,7 @@ let tasks: Task[] = [];
 let nextTaskNumber = 1;
 
 function cloneTask(task: Task): Task {
-  return { ...task, labels: [...task.labels] };
+  return { ...task };
 }
 
 export function resetStore(): void {
@@ -76,7 +73,6 @@ export function createTask(input: CreateTaskInput): Task {
     assigneeId: input.assigneeId ?? null,
     dueDate: input.dueDate ?? null,
     createdAt: new Date().toISOString(),
-    labels: input.labels ? [...input.labels] : [],
   };
   tasks.push(task);
   return cloneTask(task);
@@ -104,9 +100,6 @@ export function updateTask(
   }
   if (input.dueDate !== undefined) {
     task.dueDate = input.dueDate;
-  }
-  if (input.labels !== undefined) {
-    task.labels = [...input.labels];
   }
   return cloneTask(task);
 }
