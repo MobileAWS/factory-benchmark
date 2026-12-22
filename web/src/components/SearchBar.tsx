@@ -12,6 +12,7 @@ export function SearchBar({ onSearch }: SearchBarProps) {
       onSubmit={(event) => {
         event.preventDefault();
         onSearch(query);
+        setQuery("");
       }}
     >
       <input
