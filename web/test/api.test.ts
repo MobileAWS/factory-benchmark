@@ -102,9 +102,7 @@ describe("api client", () => {
 // Feature-flag wrapping: this fixture is a standalone, offline benchmark app
 // with no LaunchDarkly SDK configured anywhere in the repository (see
 // README.md), so per the fail-open rule these property tests exercise the
-// new `listTasks({ status, sort })` query-building behavior unconditionally
-// rather than being gated by
-// `factory-verification-first-b-f-track-d-property-based-tests`.
+// new `listTasks({ status, sort })` query-building behavior unconditionally.
 describe("property: listTasks query-string building", () => {
   function gen(i: number): number {
     return (i * 2654435761) >>> 0;
